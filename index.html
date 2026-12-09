@@ -134,8 +134,8 @@
 </main>
 
 <script>
-const MOTIFS = ['Inscription','Essai gratuit','Horaires','Tarifs / paiement','Stage','Absence / annulation','Réclamation','Partenariat / sponsor','Autre'];
-const PROFILS = ['Parent','Joueur','Prospect','Partenaire','Fournisseur','Autre'];
+const MOTIFS = ['Inscription','Essai gratuit','Horaires','Tarifs / paiement','Stage','Absence / annulation','Plainte / réclamation','Urgence / incident','Police / autorités','Partenariat / sponsor','Autre'];
+const PROFILS = ['Parent','Joueur','Prospect','Partenaire','Fournisseur','Police / autorités','Autre'];
 const URGENCES = ['Haute','Normale','Basse'];
 const MAX_MB = 20;
 
@@ -307,12 +307,12 @@ function alertBox(msg) { setLive(false, 'Erreur : ' + msg); }
 function updateAlertsBtn() { $('btnAlerts').classList.toggle('hidden', !('Notification' in window) || Notification.permission !== 'default'); }
 $('btnAlerts').onclick = async () => { await Notification.requestPermission(); updateAlertsBtn(); };
 async function alertNew(list) {
-  if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+  if (navigator.vibrate) navigator.vibrate(list.some(c => c.urgence === 'Haute') ? [400, 120, 400, 120, 400] : [150, 80, 150]);
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   const reg = await navigator.serviceWorker?.getRegistration();
   for (const c of list.slice(0, 3)) {
-    const title = 'Nouvel appel : ' + (c.nom || c.telephone || 'Inconnu');
-    const opts = { body: c.motif + ' · ' + c.resume.slice(0, 120), icon: 'icon-192.png', tag: keyOf(c) };
+    const title = (c.urgence === 'Haute' ? '🚨 URGENT : ' : 'Nouvel appel : ') + (c.nom || c.telephone || 'Inconnu');
+    const opts = { body: c.motif + ' · ' + c.resume.slice(0, 120), icon: 'icon-192.png', tag: keyOf(c), requireInteraction: c.urgence === 'Haute' };
     reg ? reg.showNotification(title, opts) : new Notification(title, opts);
   }
 }

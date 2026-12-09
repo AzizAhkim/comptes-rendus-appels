@@ -21,8 +21,9 @@ var SHEET_NAME = 'Appels';
 var HEADERS = ['Date', 'Heure', 'Reçu par', 'Téléphone', 'Nom', 'Profil', 'Motif',
   'Résumé', 'Suite à donner', 'Urgence', 'Statut'];
 var MOTIFS = ['Inscription', 'Essai gratuit', 'Horaires', 'Tarifs / paiement', 'Stage',
-  'Absence / annulation', 'Réclamation', 'Partenariat / sponsor', 'Autre'];
-var PROFILS = ['Parent', 'Joueur', 'Prospect', 'Partenaire', 'Fournisseur', 'Autre'];
+  'Absence / annulation', 'Plainte / réclamation', 'Urgence / incident', 'Police / autorités',
+  'Partenariat / sponsor', 'Autre'];
+var PROFILS = ['Parent', 'Joueur', 'Prospect', 'Partenaire', 'Fournisseur', 'Police / autorités', 'Autre'];
 var URGENCES = ['Haute', 'Normale', 'Basse'];
 var GROQ = 'https://api.groq.com/openai/v1';
 
@@ -97,6 +98,11 @@ function summarize_(transcript, req, key, props) {
     '"resume" : 1 à 3 phrases factuelles en français ;',
     '"suite" : action concrète à faire par l\'académie (qui rappeler, quoi envoyer, quand), ou "Aucune" ;',
     '"urgence" : une valeur parmi ' + JSON.stringify(URGENCES) + '.',
+    'Règles pour le motif et l\'urgence :',
+    '- "Plainte / réclamation" : mécontentement, plainte d\'un parent, d\'un voisin ou d\'un client, menace de plainte.',
+    '- "Urgence / incident" : blessure, accident, malaise, enfant non récupéré ou disparu, bagarre, dégât, sécurité.',
+    '- "Police / autorités" : appel de la police, de la commune, d\'un service public, d\'un avocat ou d\'une assurance.',
+    '- L\'urgence est "Haute" pour ces trois motifs, et pour toute demande à traiter le jour même.',
     'N\'invente rien : si une information n\'est pas dans l\'appel, laisse la valeur vide.',
     'Ignore les éventuelles erreurs de transcription évidentes.'
   ].join('\n');
