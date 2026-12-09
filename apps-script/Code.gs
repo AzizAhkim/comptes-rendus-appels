@@ -6,6 +6,9 @@
  *   le résume (LLM chez Groq) et renvoie une fiche. Rien n'est stocké : l'audio
  *   n'existe qu'en mémoire pendant la requête.
  * - action "save" : ajoute la fiche validée dans l'onglet "Appels".
+ * - action "list" : renvoie les derniers comptes rendus (écran « Appels » de l'app).
+ * - action "sync" : relève tout de suite les nouveaux appels Zadarma (au plus 1 fois / 45 s).
+ * - action "status" : change le statut d'une ligne (À traiter, En cours, Fait).
  *
  * Propriétés du script (Paramètres du projet > Propriétés du script) :
  *   GROQ_API_KEY   clé API gratuite de console.groq.com (obligatoire)
@@ -39,6 +42,9 @@ function doPost(e) {
       case 'ping': return json_({ ok: true });
       case 'analyze': return json_(analyze_(req, props));
       case 'save': return json_(save_(req));
+      case 'list': return json_(list_(req));
+      case 'sync': return json_(sync_(props));
+      case 'status': return json_(status_(req));
       default: return json_({ ok: false, error: 'Action inconnue.' });
     }
   } catch (err) {
@@ -177,6 +183,43 @@ function sheet_() {
   return sheet;
 }
 
+var STATUTS = ['À traiter', 'En cours', 'Fait'];
+
+function list_(req) {
+  var sheet = sheet_();
+  var last = sheet.getLastRow();
+  var n = Math.min(Math.max(Number(req.limit) || 50, 1), 200);
+  if (last < 2) return { ok: true, calls: [] };
+  var first = Math.max(2, last - n + 1);
+  var rows = sheet.getRange(first, 1, last - first + 1, HEADERS.length).getDisplayValues();
+  var calls = rows.map(function (r, i) {
+    return { row: first + i, date: r[0], heure: r[1], recuPar: r[2], telephone: r[3], nom: r[4],
+      profil: r[5], motif: r[6], resume: r[7], suite: r[8], urgence: r[9], statut: r[10] };
+  }).reverse();
+  return { ok: true, calls: calls };
+}
+
+function status_(req) {
+  if (STATUTS.indexOf(req.statut) < 0) throw new Error('Statut inconnu.');
+  var sheet = sheet_();
+  var row = Number(req.row);
+  if (!(row >= 2 && row <= sheet.getLastRow())) throw new Error('Ligne introuvable.');
+  var cur = sheet.getRange(row, 1, 1, 2).getDisplayValues()[0];
+  // Vérifie que la ligne n'a pas bougé (ligne supprimée dans le Sheet entre-temps).
+  if (cur[0] !== req.date || cur[1] !== req.heure) throw new Error('La liste a changé, rechargez.');
+  sheet.getRange(row, HEADERS.length).setValue(req.statut);
+  return { ok: true };
+}
+
+function sync_(props) {
+  if (!props.getProperty('ZADARMA_KEY')) return { ok: true, skipped: 'zadarma' };
+  var lastSync = Number(props.getProperty('ZADARMA_LAST_SYNC') || 0);
+  if (Date.now() - lastSync < 45000) return { ok: true, skipped: 'recent' };
+  var before = sheet_().getLastRow();
+  zadarmaRelever();
+  return { ok: true, added: Math.max(0, sheet_().getLastRow() - before) };
+}
+
 /** À lancer une fois depuis l'éditeur pour créer l'onglet et autoriser le script. */
 function setup() {
   sheet_();
@@ -222,6 +265,7 @@ function zadarmaRelever() {
   if (!lock.tryLock(1000)) return;
   try {
     var props = PropertiesService.getScriptProperties();
+    props.setProperty('ZADARMA_LAST_SYNC', String(Date.now()));
     var key = props.getProperty('GROQ_API_KEY');
     var done = JSON.parse(props.getProperty('ZADARMA_DONE') || '[]');
     var tz = Session.getScriptTimeZone() || 'Europe/Brussels';

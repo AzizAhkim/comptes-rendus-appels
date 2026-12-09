@@ -33,6 +33,26 @@
   details summary { cursor:pointer; color:var(--muted); font-size:14px; margin-top:12px; }
   details p { white-space:pre-wrap; font-size:14px; }
   .done { text-align:center; font-size:18px; }
+  .tabs { display:flex; gap:8px; margin-bottom:14px; }
+  .tabs button { flex:1; border:0; border-radius:10px; padding:10px; font:600 15px system-ui,sans-serif; background:#e5ebe8; color:var(--text); }
+  .tabs button.on { background:var(--brand); color:#fff; }
+  .bar { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; }
+  .bar select { width:auto; padding:6px 10px; }
+  .call { border-left:5px solid #cfd8d3; }
+  .call.u-Haute { border-left-color:var(--danger); }
+  .call.u-Normale { border-left-color:#e0a106; }
+  .call.fresh { animation:flash 2.5s ease-out; }
+  @keyframes flash { from { background:#dff3e8; } to { background:#fff; } }
+  .call h3 { margin:0; font-size:16px; }
+  .call .meta { font-size:13px; color:var(--muted); margin:2px 0 8px; }
+  .call p { margin:6px 0; }
+  .call .tag { display:inline-block; font-size:12px; padding:2px 8px; border-radius:20px; background:#e5ebe8; margin-right:4px; }
+  .call .tag.hot { background:#fbe9e7; color:var(--danger); }
+  .call .foot { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:10px; }
+  .call .foot select { width:auto; padding:6px 10px; }
+  .call a.tel { color:var(--accent); font-weight:600; text-decoration:none; }
+  .live { display:inline-block; width:8px; height:8px; border-radius:50%; background:#9aa7a0; margin-right:6px; }
+  .live.ok { background:#2fbf71; }
 </style>
 </head>
 <body>
@@ -53,6 +73,21 @@
     <input id="sName" type="text" autocomplete="given-name">
     <button class="btn primary" id="saveSettings">Enregistrer et tester</button>
     <p id="settingsMsg" class="muted"></p>
+  </section>
+
+  <nav id="tabs" class="tabs hidden">
+    <button id="tabCalls" class="on">Appels</button>
+    <button id="tabFile">Analyser un fichier</button>
+  </nav>
+
+  <!-- Appels en direct -->
+  <section id="calls" class="hidden">
+    <div class="bar">
+      <span class="muted"><span id="liveDot" class="live"></span><span id="liveText">Connexion…</span></span>
+      <select id="filter" aria-label="Filtre"><option value="todo">À traiter</option><option value="open">À traiter + En cours</option><option value="all">Tous</option></select>
+    </div>
+    <button class="btn secondary hidden" id="btnAlerts" style="margin:0 0 12px">🔔 Être alerté à chaque nouvel appel</button>
+    <div id="callList"></div>
   </section>
 
   <!-- Accueil -->
@@ -105,8 +140,14 @@ const URGENCES = ['Haute','Normale','Basse'];
 const MAX_MB = 20;
 
 const $ = id => document.getElementById(id);
-const sections = ['settings','home','working','review','result'];
-function show(id) { sections.forEach(s => $(s).classList.toggle('hidden', s !== id)); window.scrollTo(0,0); }
+const sections = ['settings','calls','home','working','review','result'];
+function show(id) {
+  sections.forEach(s => $(s).classList.toggle('hidden', s !== id));
+  $('tabs').classList.toggle('hidden', !(id === 'calls' || id === 'home'));
+  $('tabCalls').classList.toggle('on', id === 'calls'); $('tabFile').classList.toggle('on', id === 'home');
+  if (id === 'calls') startLive(); else stopLive();
+  window.scrollTo(0,0);
+}
 function fill(sel, list) { $(sel).innerHTML = list.map(v => `<option>${v}</option>`).join(''); }
 fill('fMotif', MOTIFS); fill('fProfil', PROFILS); fill('fUrgence', URGENCES);
 
@@ -176,7 +217,7 @@ $('btnSave').onclick = async () => {
   finally { $('btnSave').disabled = false; }
 };
 $('btnDiscard').onclick = () => done('🗑️ Compte rendu jeté. Rien n\'a été enregistré.');
-$('btnBack').onclick = () => { current = null; $('transcript').textContent = ''; show('home'); };
+$('btnBack').onclick = () => { current = null; $('transcript').textContent = ''; show('calls'); };
 function done(text, isError) { $('resultText').textContent = text; $('resultText').classList.toggle('error', !!isError); show('result'); }
 
 $('filePick').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) handleFile(f); };
@@ -190,9 +231,91 @@ $('saveSettings').onclick = async () => {
   localStorage.setItem('cr.token', $('sToken').value.trim());
   localStorage.setItem('cr.name', $('sName').value.trim());
   $('settingsMsg').textContent = 'Test de connexion…';
-  try { await api({ action: 'ping' }); $('settingsMsg').textContent = '✅ Connexion OK.'; setTimeout(() => show('home'), 800); }
+  try { await api({ action: 'ping' }); $('settingsMsg').textContent = '✅ Connexion OK.'; setTimeout(() => show('calls'), 800); }
   catch (e) { $('settingsMsg').textContent = '❌ ' + e.message; }
 };
+
+// ---------- Écran « Appels » en direct ----------
+const LIST_EVERY = 20000, SYNC_EVERY = 60000;
+let calls = [], known = null, timer = null, lastSync = 0, busy = false;
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const keyOf = c => c.date + ' ' + c.heure + ' ' + c.telephone + ' ' + c.resume.slice(0, 40);
+$('filter').value = localStorage.getItem('cr.filter') || 'todo';
+$('filter').onchange = () => { localStorage.setItem('cr.filter', $('filter').value); render(); };
+$('tabCalls').onclick = () => show('calls');
+$('tabFile').onclick = () => show('home');
+
+function setLive(ok, text) { $('liveDot').classList.toggle('ok', ok); $('liveText').textContent = text; }
+function startLive() { if (!timer) { tick(); timer = setInterval(tick, LIST_EVERY); } updateAlertsBtn(); }
+function stopLive() { clearInterval(timer); timer = null; }
+document.addEventListener('visibilitychange', () => { if (!$('calls').classList.contains('hidden')) { if (document.hidden) stopLive(); else startLive(); } });
+
+async function tick() {
+  if (busy || !cfg.url || !cfg.token) return;
+  busy = true;
+  try {
+    if (Date.now() - lastSync > SYNC_EVERY) {
+      lastSync = Date.now();
+      setLive(true, 'Recherche de nouveaux appels…');
+      await api({ action: 'sync' }).catch(() => {});
+    }
+    const data = await api({ action: 'list', limit: 60 });
+    const fresh = known ? data.calls.filter(c => !known.has(keyOf(c))) : [];
+    known = new Set(data.calls.map(keyOf));
+    calls = data.calls;
+    render(new Set(fresh.map(keyOf)));
+    if (fresh.length) alertNew(fresh);
+    setLive(true, 'En direct · ' + new Date().toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }));
+  } catch (e) {
+    setLive(false, 'Hors ligne : ' + e.message);
+  } finally { busy = false; }
+}
+
+function render(freshKeys = new Set()) {
+  const f = $('filter').value;
+  const list = calls.filter(c => f === 'all' || (f === 'todo' ? c.statut === 'À traiter' : c.statut !== 'Fait'));
+  if (!list.length) { $('callList').innerHTML = `<div class="card muted" style="text-align:center">Aucun appel ${f === 'all' ? '' : 'à traiter '}pour l'instant.<br>Les comptes rendus arrivent ici environ 1 minute après avoir raccroché.</div>`; return; }
+  $('callList').innerHTML = list.map(c => `
+    <article class="card call u-${esc(c.urgence)} ${freshKeys.has(keyOf(c)) ? 'fresh' : ''}">
+      <h3>${esc(c.nom || 'Inconnu')}</h3>
+      <div class="meta">${esc(fmtDate(c.date))} à ${esc(c.heure)}${c.recuPar ? ' · ' + esc(c.recuPar) : ''}${c.telephone ? ` · <a class="tel" href="tel:${esc(c.telephone.replace(/[^\d+]/g, ''))}">${esc(c.telephone)}</a>` : ''}</div>
+      <span class="tag">${esc(c.motif)}</span><span class="tag">${esc(c.profil)}</span>${c.urgence === 'Haute' ? '<span class="tag hot">Urgent</span>' : ''}
+      <p>${esc(c.resume)}</p>
+      ${c.suite && c.suite !== 'Aucune' ? `<p><b>À faire :</b> ${esc(c.suite)}</p>` : ''}
+      <div class="foot"><span class="muted">Statut</span>
+        <select data-row="${c.row}">${['À traiter','En cours','Fait'].map(s => `<option${s === c.statut ? ' selected' : ''}>${s}</option>`).join('')}</select>
+      </div>
+    </article>`).join('');
+  $('callList').querySelectorAll('select[data-row]').forEach(sel => sel.onchange = () => setStatus(sel));
+}
+
+function fmtDate(d) {
+  const t = new Date(), y = new Date(Date.now() - 864e5), iso = x => x.toLocaleDateString('sv-SE');
+  return d === iso(t) ? "Aujourd'hui" : d === iso(y) ? 'Hier' : d;
+}
+
+async function setStatus(sel) {
+  const c = calls.find(x => x.row == sel.dataset.row);
+  sel.disabled = true;
+  try { await api({ action: 'status', row: c.row, date: c.date, heure: c.heure, statut: sel.value }); c.statut = sel.value; render(); }
+  catch (e) { alertBox(e.message); sel.value = c.statut; }
+  finally { sel.disabled = false; }
+}
+function alertBox(msg) { setLive(false, 'Erreur : ' + msg); }
+
+// Alertes (notification locale quand l'app est ouverte ou en arrière-plan récent)
+function updateAlertsBtn() { $('btnAlerts').classList.toggle('hidden', !('Notification' in window) || Notification.permission !== 'default'); }
+$('btnAlerts').onclick = async () => { await Notification.requestPermission(); updateAlertsBtn(); };
+async function alertNew(list) {
+  if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const reg = await navigator.serviceWorker?.getRegistration();
+  for (const c of list.slice(0, 3)) {
+    const title = 'Nouvel appel : ' + (c.nom || c.telephone || 'Inconnu');
+    const opts = { body: c.motif + ' · ' + c.resume.slice(0, 120), icon: 'icon-192.png', tag: keyOf(c) };
+    reg ? reg.showNotification(title, opts) : new Notification(title, opts);
+  }
+}
 
 // Fichier reçu via « Partager » (stocké par le service worker)
 async function takeSharedFile() {
@@ -212,7 +335,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
   const shared = new URLSearchParams(location.search).has('shared');
   history.replaceState(null, '', location.pathname);
   if (shared && await takeSharedFile()) return;
-  show(cfg.url && cfg.token ? 'home' : 'settings');
+  show(cfg.url && cfg.token ? 'calls' : 'settings');
 })();
 </script>
 </body>

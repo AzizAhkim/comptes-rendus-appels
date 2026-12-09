@@ -1,5 +1,5 @@
 // Service worker : reçoit les fichiers partagés depuis Android (« Partager > Comptes rendus »).
-const SHELL = 'cr-shell-v1';
+const SHELL = 'cr-shell-v2';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -39,3 +39,12 @@ async function receiveShare(request) {
   } catch (err) { /* on retombe sur l'accueil */ }
   return Response.redirect(new URL('./?shared=1', scope).href, 303);
 }
+
+// Toucher une alerte « Nouvel appel » ouvre l'app.
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const win = list.find(c => c.url.startsWith(self.registration.scope));
+    return win ? win.focus() : self.clients.openWindow(self.registration.scope);
+  }));
+});

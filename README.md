@@ -53,6 +53,15 @@ Il n'y a pas d'enregistrement automatique : on lance l'enregistrement à chaque 
 
 Appel privé : ne lancez pas l'enregistrement.
 
+## Écran « Appels » en direct
+
+À l'ouverture, l'app affiche les derniers comptes rendus. Elle se met à jour toute seule toutes les 20 secondes, et elle demande au moteur de relever les nouveaux appels Zadarma chaque minute. Un appel apparaît donc environ 1 minute après avoir raccroché. Quand l'app est fermée, le relevé automatique continue toutes les 10 minutes.
+
+- Le filtre permet de voir les appels « À traiter », « À traiter + En cours » ou « Tous ».
+- Le statut se change directement sur la fiche, et le Sheet est mis à jour.
+- Touchez le numéro pour rappeler.
+- Le bouton 🔔 active une alerte et une vibration à chaque nouvel appel, tant que l'app est ouverte.
+
 ## RGPD, en bref
 
 - Prévenez toujours l'appelant au début (phrase ci-dessus).
