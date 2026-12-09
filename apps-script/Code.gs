@@ -53,8 +53,12 @@ function analyze_(req, props) {
 
   var fileName = safeName_(req.fileName || 'appel.m4a');
   var blob = Utilities.newBlob(Utilities.base64Decode(req.audio), req.mimeType || 'audio/mp4', fileName);
+  var transcript = transcribe_(blob, key, props);
+  var fiche = summarize_(transcript, req, key, props);
+  return { ok: true, transcript: transcript, fiche: fiche };
+}
 
-  // 1. Transcription
+function transcribe_(blob, key, props) {
   var stt = UrlFetchApp.fetch(GROQ + '/audio/transcriptions', {
     method: 'post',
     headers: { Authorization: 'Bearer ' + key },
@@ -72,10 +76,7 @@ function analyze_(req, props) {
   }
   var transcript = (JSON.parse(stt.getContentText()).text || '').trim();
   if (!transcript) throw new Error('L\'enregistrement semble vide ou inaudible.');
-
-  // 2. Résumé structuré
-  var fiche = summarize_(transcript, req, key, props);
-  return { ok: true, transcript: transcript, fiche: fiche };
+  return transcript;
 }
 
 function summarize_(transcript, req, key, props) {
@@ -133,16 +134,23 @@ function save_(req) {
   var f = req.fiche || {};
   var when = req.callDate ? new Date(req.callDate) : new Date();
   if (isNaN(when.getTime())) when = new Date();
-  var tz = Session.getScriptTimeZone() || 'Europe/Brussels';
 
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    var sheet = sheet_();
-    sheet.appendRow([
+    appendFiche_(when, req.receivedBy, f, 'À traiter');
+  } finally {
+    lock.releaseLock();
+  }
+  return { ok: true };
+}
+
+function appendFiche_(when, receivedBy, f, statut) {
+  var tz = Session.getScriptTimeZone() || 'Europe/Brussels';
+  sheet_().appendRow([
       Utilities.formatDate(when, tz, 'yyyy-MM-dd'),
       Utilities.formatDate(when, tz, 'HH:mm'),
-      cell_(req.receivedBy),
+      cell_(receivedBy),
       cell_(f.telephone),
       cell_(f.nom),
       cell_(f.profil),
@@ -150,12 +158,8 @@ function save_(req) {
       cell_(f.resume),
       cell_(f.suite),
       cell_(f.urgence),
-      'À traiter'
+      statut
     ]);
-  } finally {
-    lock.releaseLock();
-  }
-  return { ok: true };
 }
 
 function sheet_() {
@@ -188,4 +192,100 @@ function safeName_(n) {
 }
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ------------------------------------------------------------------ *
+ * Zadarma : récupération automatique des appels enregistrés
+ *
+ * Propriétés du script en plus :
+ *   ZADARMA_KEY, ZADARMA_SECRET  clés API (my.zadarma.com > Paramètres > API)
+ * Lancer une fois installerZadarma() : vérifie l'accès et programme
+ * zadarmaRelever() toutes les 10 minutes.
+ * ------------------------------------------------------------------ */
+
+var ZD = 'https://api.zadarma.com';
+var ZD_MIN_SECONDS = 15; // ignore les appels trop courts (faux numéros, raccrochés)
+
+function installerZadarma() {
+  var me = zd_('/v1/info/balance/', {});
+  Logger.log('Zadarma OK, solde : ' + me.balance + ' ' + me.currency);
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'zadarmaRelever') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('zadarmaRelever').timeBased().everyMinutes(10).create();
+  Logger.log('Relevé automatique programmé toutes les 10 minutes.');
+  zadarmaRelever();
+}
+
+function zadarmaRelever() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return;
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var key = props.getProperty('GROQ_API_KEY');
+    var done = JSON.parse(props.getProperty('ZADARMA_DONE') || '[]');
+    var tz = Session.getScriptTimeZone() || 'Europe/Brussels';
+    var now = new Date();
+    var start = new Date(now.getTime() - 24 * 3600 * 1000);
+    var stats = zd_('/v1/statistics/pbx/', {
+      start: Utilities.formatDate(start, tz, 'yyyy-MM-dd HH:mm:ss'),
+      end: Utilities.formatDate(now, tz, 'yyyy-MM-dd HH:mm:ss'),
+      version: 2,
+      call_type: 'in'
+    }).stats || [];
+
+    stats.forEach(function (c) {
+      var id = String(c.pbx_call_id || c.call_id);
+      if (done.indexOf(id) >= 0) return;
+      if (!c.is_recorded || c.disposition !== 'answered' || Number(c.seconds) < ZD_MIN_SECONDS) return;
+      try {
+        var rec = zd_('/v1/pbx/record/request/', { call_id: c.call_id, lifetime: 600 });
+        var link = rec.link || (rec.links || [])[0];
+        if (!link) return; // enregistrement pas encore prêt : on réessaie au prochain relevé
+        var audio = UrlFetchApp.fetch(link).getBlob().setName('appel-' + c.call_id + '.mp3');
+        var transcript = transcribe_(audio, key, props);
+        var fiche = summarize_(transcript, { phoneHint: String(c.clid || '') }, key, props);
+        var when = new Date(String(c.callstart).replace(' ', 'T'));
+        appendFiche_(isNaN(when.getTime()) ? now : when, 'Poste ' + (c.destination || c.sip || ''), fiche, 'À traiter');
+        done.push(id);
+      } catch (err) {
+        Logger.log('Appel ' + id + ' non traité : ' + err.message);
+      }
+    });
+    props.setProperty('ZADARMA_DONE', JSON.stringify(done.slice(-300)));
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Appel signé à l'API Zadarma (même méthode que leur client officiel). */
+function zd_(path, params) {
+  var props = PropertiesService.getScriptProperties();
+  var k = props.getProperty('ZADARMA_KEY'), secret = props.getProperty('ZADARMA_SECRET');
+  if (!k || !secret) throw new Error('ZADARMA_KEY ou ZADARMA_SECRET manque dans les propriétés du script.');
+  params = params || {};
+  params.format = 'json';
+  var query = Object.keys(params).sort().map(function (n) {
+    return rfc1738_(n) + '=' + rfc1738_(String(params[n]));
+  }).join('&');
+  var md5 = hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, query, Utilities.Charset.UTF_8));
+  var hmac = hex_(Utilities.computeHmacSignature(Utilities.MacAlgorithm.HMAC_SHA_1, path + query + md5, secret, Utilities.Charset.UTF_8));
+  var res = UrlFetchApp.fetch(ZD + path + '?' + query, {
+    headers: { Authorization: k + ':' + Utilities.base64Encode(hmac) },
+    muteHttpExceptions: true
+  });
+  var data = JSON.parse(res.getContentText() || '{}');
+  if (res.getResponseCode() !== 200 || data.status === 'error') {
+    throw new Error('Zadarma ' + path + ' (' + res.getResponseCode() + ') : ' + (data.message || res.getContentText().slice(0, 200)));
+  }
+  return data;
+}
+
+function rfc1738_(s) {
+  return encodeURIComponent(s).replace(/%20/g, '+').replace(/[!'()*~]/g, function (c) {
+    return '%' + c.charCodeAt(0).toString(16).toUpperCase();
+  });
+}
+function hex_(bytes) {
+  return bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
 }
