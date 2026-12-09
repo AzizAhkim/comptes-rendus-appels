@@ -2,7 +2,7 @@
 
 Durée : environ 20 minutes, une seule fois. Coût : 0 €.
 
-Fonctionnement : l'appel arrive sur votre Samsung → le téléphone l'enregistre (seulement les numéros que vous n'avez pas en contact) → vous partagez l'enregistrement vers l'app « Comptes rendus » → l'IA transcrit et résume → vous validez → la ligne arrive dans le Google Sheet de l'académie. L'audio n'est jamais conservé.
+Fonctionnement : l'appel arrive sur votre Samsung → vous touchez « Enregistrer » → vous partagez l'enregistrement vers l'app « Comptes rendus » → l'IA transcrit et résume → vous validez → la ligne arrive dans le Google Sheet de l'académie. L'audio n'est jamais conservé.
 
 ---
 
@@ -38,22 +38,26 @@ Fonctionnement : l'appel arrive sur votre Samsung → le téléphone l'enregistr
 
 ## 4. Régler l'enregistrement des appels Samsung, 1 minute
 
-App **Téléphone** > ⋮ > **Paramètres** > **Enregistrer les appels** > **Enregistrer automatiquement les appels** : activé, puis choisissez **Numéros non enregistrés**.
+App **Téléphone** > ⋮ > **Paramètres** > **Enregistrement des appels** :
+- laissez **Affichage notification après enreg.** activé ;
+- activez **Supprimer les enregistrements datant de plus d'un mois**.
+
+Il n'y a pas d'enregistrement automatique : on lance l'enregistrement à chaque appel de l'académie (étape 5).
 
 ## 5. Au quotidien
 
-1. En décrochant : « Champion's Academy, bonjour. Pour bien suivre votre demande, cet appel est enregistré. »
-2. Après l'appel : **Téléphone** > **Récents** > touchez l'appel > l'enregistrement > **Partager** > **Comptes rendus**. Ou bien depuis **Mes fichiers** > **Enregistrements d'appels**.
+1. Pendant l'appel, touchez **Enregistrer** sur l'écran d'appel. Samsung prévient l'appelant par un message audio. Vous pouvez aussi dire : « Pour bien suivre votre demande, cet appel est enregistré. »
+2. Après l'appel : touchez la notification d'enregistrement (ou **Téléphone** > ⋮ > Paramètres > Enregistrement des appels > **Appels enregistrés**), puis **Partager** > **Comptes rendus**.
 3. Vérifiez la fiche proposée, puis **Ajouter au CRM** ou **Jeter**.
 4. Dans le Sheet, la colonne **Statut** (À traiter, En cours, Fait) sert à suivre les rappels.
 
-Appel privé ou sans rapport avec l'académie : ne le partagez pas et supprimez l'enregistrement du téléphone.
+Appel privé : ne lancez pas l'enregistrement.
 
 ## RGPD, en bref
 
 - Prévenez toujours l'appelant au début (phrase ci-dessus).
 - L'audio n'est pas stocké par l'app. Il passe par Groq pour la transcription et le résumé. Mentionnez-le dans votre politique de confidentialité.
-- Supprimez régulièrement les enregistrements restés sur les téléphones.
+- Les enregistrements restés sur le téléphone sont supprimés automatiquement après un mois (réglage de l'étape 4).
 - Si vous avez du personnel, mentionnez le système dans le règlement de travail.
 - Ce n'est pas un avis juridique : faites relire si possible.
 
