@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Comptes rendus</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#0f3d2e">
+<style>
+  :root { --brand:#0f3d2e; --accent:#1f8a5b; --bg:#f4f6f5; --card:#fff; --text:#17201c; --muted:#5d6b64; --danger:#b3261e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { background:var(--brand); color:#fff; padding:16px 18px; display:flex; justify-content:space-between; align-items:center; }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  header button { background:none; border:0; color:#fff; font-size:22px; padding:4px 8px; }
+  main { max-width:560px; margin:0 auto; padding:16px; }
+  .card { background:var(--card); border-radius:14px; padding:16px; margin-bottom:14px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  .hidden { display:none !important; }
+  label { display:block; font-size:13px; color:var(--muted); margin:12px 0 4px; }
+  input, select, textarea { width:100%; font:inherit; padding:10px 12px; border:1px solid #cfd8d3; border-radius:10px; background:#fff; color:var(--text); }
+  textarea { min-height:72px; resize:vertical; }
+  .btn { display:block; width:100%; border:0; border-radius:12px; padding:14px; font:600 16px system-ui,sans-serif; margin-top:12px; cursor:pointer; }
+  .primary { background:var(--accent); color:#fff; }
+  .secondary { background:#e5ebe8; color:var(--text); }
+  .danger { background:#fbe9e7; color:var(--danger); }
+  .row { display:flex; gap:10px; } .row > * { flex:1; }
+  .muted { color:var(--muted); font-size:14px; }
+  .status { text-align:center; padding:28px 12px; }
+  .spinner { width:36px; height:36px; border:4px solid #d5e3dc; border-top-color:var(--accent); border-radius:50%; margin:0 auto 12px; animation:spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .error { color:var(--danger); }
+  details summary { cursor:pointer; color:var(--muted); font-size:14px; margin-top:12px; }
+  details p { white-space:pre-wrap; font-size:14px; }
+  .done { text-align:center; font-size:18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Comptes rendus d'appels</h1>
+  <button id="openSettings" aria-label="Réglages">⚙</button>
+</header>
+<main>
+
+  <!-- Réglages -->
+  <section id="settings" class="card hidden">
+    <h2 style="margin-top:0;font-size:17px">Réglages (une seule fois)</h2>
+    <label for="sUrl">Adresse du moteur Google (se termine par /exec)</label>
+    <input id="sUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+    <label for="sToken">Code d'accès</label>
+    <input id="sToken" type="password" autocomplete="off">
+    <label for="sName">Votre prénom (colonne « Reçu par »)</label>
+    <input id="sName" type="text" autocomplete="given-name">
+    <button class="btn primary" id="saveSettings">Enregistrer et tester</button>
+    <p id="settingsMsg" class="muted"></p>
+  </section>
+
+  <!-- Accueil -->
+  <section id="home" class="card hidden">
+    <p>Après un appel de l'académie, ouvrez l'enregistrement dans <b>Mes fichiers</b> ou <b>Téléphone</b>, touchez <b>Partager</b>, puis choisissez <b>Comptes rendus</b>.</p>
+    <p class="muted">Vous pouvez aussi choisir le fichier ici :</p>
+    <input id="filePick" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm">
+  </section>
+
+  <!-- Analyse en cours -->
+  <section id="working" class="card status hidden">
+    <div class="spinner"></div>
+    <div id="workingText">Transcription et résumé en cours…</div>
+    <p class="muted" id="workingFile"></p>
+  </section>
+
+  <!-- Fiche à valider -->
+  <section id="review" class="card hidden">
+    <h2 style="margin-top:0;font-size:17px">Compte rendu proposé</h2>
+    <p class="muted">Vérifiez, corrigez si besoin, puis ajoutez-le au CRM ou jetez-le.</p>
+    <div class="row">
+      <div><label for="fNom">Nom</label><input id="fNom"></div>
+      <div><label for="fTel">Téléphone</label><input id="fTel" inputmode="tel"></div>
+    </div>
+    <div class="row">
+      <div><label for="fProfil">Profil</label><select id="fProfil"></select></div>
+      <div><label for="fUrgence">Urgence</label><select id="fUrgence"></select></div>
+    </div>
+    <label for="fMotif">Motif</label><select id="fMotif"></select>
+    <label for="fResume">Résumé</label><textarea id="fResume"></textarea>
+    <label for="fSuite">Suite à donner</label><textarea id="fSuite"></textarea>
+    <details><summary>Voir la transcription</summary><p id="transcript"></p></details>
+    <button class="btn primary" id="btnSave">Ajouter au CRM</button>
+    <button class="btn danger" id="btnDiscard">Jeter</button>
+  </section>
+
+  <!-- Résultat -->
+  <section id="result" class="card hidden">
+    <p class="done" id="resultText"></p>
+    <button class="btn secondary" id="btnBack">OK</button>
+  </section>
+
+  <p class="muted" style="text-align:center">L'audio n'est jamais conservé : il sert seulement à produire le compte rendu.</p>
+</main>
+
+<script>
+const MOTIFS = ['Inscription','Essai gratuit','Horaires','Tarifs / paiement','Stage','Absence / annulation','Réclamation','Partenariat / sponsor','Autre'];
+const PROFILS = ['Parent','Joueur','Prospect','Partenaire','Fournisseur','Autre'];
+const URGENCES = ['Haute','Normale','Basse'];
+const MAX_MB = 20;
+
+const $ = id => document.getElementById(id);
+const sections = ['settings','home','working','review','result'];
+function show(id) { sections.forEach(s => $(s).classList.toggle('hidden', s !== id)); window.scrollTo(0,0); }
+function fill(sel, list) { $(sel).innerHTML = list.map(v => `<option>${v}</option>`).join(''); }
+fill('fMotif', MOTIFS); fill('fProfil', PROFILS); fill('fUrgence', URGENCES);
+
+const cfg = {
+  get url() { return localStorage.getItem('cr.url') || ''; },
+  get token() { return localStorage.getItem('cr.token') || ''; },
+  get name() { return localStorage.getItem('cr.name') || ''; },
+};
+let current = null; // { fileName, callDate, phoneHint }
+
+async function api(body) {
+  const res = await fetch(cfg.url, { method: 'POST', body: JSON.stringify({ ...body, token: cfg.token }) });
+  const data = await res.json().catch(() => ({ ok: false, error: 'Réponse illisible du moteur (' + res.status + ').' }));
+  if (!data.ok) throw new Error(data.error || 'Erreur inconnue.');
+  return data;
+}
+
+// Nom de fichier Samsung : "Enregistrement d'appel +32470123456_241209_101530.m4a" ou "… Nom du contact_241209_101530.m4a"
+function parseFileName(name, lastModified) {
+  const base = name.replace(/\.[^.]+$/, '');
+  const phone = (base.match(/\+?\d[\d\s]{7,}\d/) || [''])[0].replace(/\s+/g, '');
+  const m = base.match(/(\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})/);
+  let date = m ? new Date(2000 + +m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : new Date(lastModified || Date.now());
+  if (isNaN(date)) date = new Date();
+  return { phoneHint: phone, callDate: date.toISOString() };
+}
+
+function toBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1]);
+    r.onerror = () => reject(new Error('Lecture du fichier impossible.'));
+    r.readAsDataURL(file);
+  });
+}
+
+async function handleFile(file) {
+  if (!cfg.url || !cfg.token) { show('settings'); $('settingsMsg').textContent = 'Configurez d\'abord l\'app.'; return; }
+  if (file.size > MAX_MB * 1024 * 1024) { done(`Fichier trop lourd (plus de ${MAX_MB} Mo).`, true); return; }
+  current = { fileName: file.name || 'appel.m4a', ...parseFileName(file.name || '', file.lastModified) };
+  $('workingFile').textContent = current.fileName;
+  $('workingText').textContent = 'Transcription et résumé en cours…';
+  show('working');
+  try {
+    const audio = await toBase64(file);
+    const data = await api({ action: 'analyze', audio, mimeType: file.type || 'audio/mp4', fileName: current.fileName, phoneHint: current.phoneHint });
+    const f = data.fiche;
+    $('fNom').value = f.nom; $('fTel').value = f.telephone;
+    $('fProfil').value = f.profil; $('fUrgence').value = f.urgence; $('fMotif').value = f.motif;
+    $('fResume').value = f.resume; $('fSuite').value = f.suite;
+    $('transcript').textContent = data.transcript;
+    show('review');
+  } catch (e) {
+    done('Échec : ' + e.message, true);
+  }
+}
+
+$('btnSave').onclick = async () => {
+  $('btnSave').disabled = true;
+  $('workingText').textContent = 'Ajout au CRM…'; show('working');
+  try {
+    await api({ action: 'save', receivedBy: cfg.name, callDate: current.callDate, fiche: {
+      nom: $('fNom').value, telephone: $('fTel').value, profil: $('fProfil').value, motif: $('fMotif').value,
+      resume: $('fResume').value, suite: $('fSuite').value, urgence: $('fUrgence').value } });
+    done('✅ Compte rendu ajouté au CRM.');
+  } catch (e) { done('Échec : ' + e.message, true); }
+  finally { $('btnSave').disabled = false; }
+};
+$('btnDiscard').onclick = () => done('🗑️ Compte rendu jeté. Rien n\'a été enregistré.');
+$('btnBack').onclick = () => { current = null; $('transcript').textContent = ''; show('home'); };
+function done(text, isError) { $('resultText').textContent = text; $('resultText').classList.toggle('error', !!isError); show('result'); }
+
+$('filePick').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) handleFile(f); };
+
+$('openSettings').onclick = () => {
+  $('sUrl').value = cfg.url; $('sToken').value = cfg.token; $('sName').value = cfg.name; $('settingsMsg').textContent = '';
+  show('settings');
+};
+$('saveSettings').onclick = async () => {
+  localStorage.setItem('cr.url', $('sUrl').value.trim());
+  localStorage.setItem('cr.token', $('sToken').value.trim());
+  localStorage.setItem('cr.name', $('sName').value.trim());
+  $('settingsMsg').textContent = 'Test de connexion…';
+  try { await api({ action: 'ping' }); $('settingsMsg').textContent = '✅ Connexion OK.'; setTimeout(() => show('home'), 800); }
+  catch (e) { $('settingsMsg').textContent = '❌ ' + e.message; }
+};
+
+// Fichier reçu via « Partager » (stocké par le service worker)
+async function takeSharedFile() {
+  if (!('caches' in window)) return false;
+  const cache = await caches.open('shared-audio');
+  const res = await cache.match('shared-file');
+  if (!res) return false;
+  await cache.delete('shared-file');
+  const blob = await res.blob();
+  const name = decodeURIComponent(res.headers.get('X-File-Name') || 'appel.m4a');
+  handleFile(new File([blob], name, { type: blob.type || 'audio/mp4', lastModified: +res.headers.get('X-Last-Modified') || Date.now() }));
+  return true;
+}
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+(async () => {
+  const shared = new URLSearchParams(location.search).has('shared');
+  history.replaceState(null, '', location.pathname);
+  if (shared && await takeSharedFile()) return;
+  show(cfg.url && cfg.token ? 'home' : 'settings');
+})();
+</script>
+</body>
+</html>
