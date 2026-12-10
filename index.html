@@ -230,6 +230,8 @@ $('saveSettings').onclick = async () => {
   localStorage.setItem('cr.url', $('sUrl').value.trim());
   localStorage.setItem('cr.token', $('sToken').value.trim());
   localStorage.setItem('cr.name', $('sName').value.trim());
+  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(cfg.url)) { $('settingsMsg').textContent = '❌ Collez l\'adresse complète du moteur (https://script.google.com/…/exec).'; return; }
+  if (!cfg.token) { $('settingsMsg').textContent = '❌ Saisissez le code d\'accès.'; return; }
   $('settingsMsg').textContent = 'Test de connexion…';
   try { await api({ action: 'ping' }); $('settingsMsg').textContent = '✅ Connexion OK.'; setTimeout(() => show('calls'), 800); }
   catch (e) { $('settingsMsg').textContent = '❌ ' + e.message; }
